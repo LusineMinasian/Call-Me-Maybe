@@ -44,7 +44,7 @@ def _parse_items(data: Any, model: type[ModelT], path: str) -> list[ModelT]:
 
 
 def load_functions(path: str) -> list[FunctionDefinition]:
-    functions = _parse_items(_read_json(path), FunctionDefinition, path)
+    functions = _parse_items(read_json(path), FunctionDefinition, path)
     if not functions:
         raise ValueError(f"{path}: no function is defined")
     names = [function.name for function in functions]
@@ -57,4 +57,4 @@ def load_functions(path: str) -> list[FunctionDefinition]:
 
 
 def load_prompts(path: str) -> list[PromptItem]:
-    return _parse_items(_read_json(path), PromptItem, path)
+    return _parse_items(read_json(path), PromptItem, path)
