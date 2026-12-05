@@ -1,3 +1,4 @@
+import importlib
 import json
 import os
 import sys
@@ -43,9 +44,8 @@ def run(
     output_path: str,
 ) -> int:
     try:
-        from llm_sdk import Small_LLM_Model
-
-        model = Small_LLM_Model()
+        sdk = importlib.import_module("llm_sdk")
+        model = sdk.Small_LLM_Model()
         vocabulary = load_vocabulary(model.get_path_to_vocab_file())
     except Exception as error:
         raise ValueError(f"cannot load the model: {error}") from error

@@ -18,7 +18,7 @@ packages = ["llm_sdk"]
 
 [tool.mypy]
 namespace_packages = false
-exclude = ['^llm_sdk/', '^\.venv/']
+exclude = ['^llm_sdk/', '^.venv/', '^tmp/']
 
 [[tool.mypy.overrides]]
 module = "llm_sdk"

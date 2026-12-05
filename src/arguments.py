@@ -1,11 +1,7 @@
-"""Generation of argument values with constrained decoding."""
-
 import json
 import re
 from typing import Any, Callable
-
 from pydantic import BaseModel
-
 from src.decoding import choose_sequence, pick_allowed
 from src.models import FunctionDefinition
 from src.vocabulary import Vocabulary
@@ -85,6 +81,13 @@ def decode_json_text(raw: str) -> str:
     except ValueError:
         return raw
     return decoded if isinstance(decoded, str) else raw
+
+
+def tidy_text(value: str, request: str) -> str:
+    stripped = value.strip()
+    if not stripped or value in request:
+        return value
+    return stripped
 
 
 def generate_number(
@@ -168,7 +171,7 @@ def generate_arguments(
             prefix += " true" if value else " false"
         else:
             raw = generate_string(encode(prefix + ' "'), get_logits, tables)
-            value = decode_json_text(raw)
+            value = tidy_text(decode_json_text(raw), request)
             prefix += f' "{raw}"'
         result[name] = value
     return result

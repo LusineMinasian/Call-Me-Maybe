@@ -6,6 +6,7 @@ from collections.abc import Callable
 import pytest
 
 from src.decoding import (
+    choose_sequence,
     choose_text,
     find_token_id,
     pick_allowed,
@@ -137,32 +138,52 @@ def test_result_is_always_a_candidate() -> None:
         chosen, _ = run(names, preferred)
         assert chosen in names
 
+
 def test_choose_sequence_follows_model_at_branch() -> None:
+    """Common tokens are free; the model decides where they differ."""
     sequences = {"fn_a": [1, 2], "fn_b": [1, 3]}
     calls: list[list[int]] = []
 
-def encode(text: str) -> list[int]:
-    return sequences[text]
+    def sequence_encode(text: str) -> list[int]:
+        return sequences[text]
 
-def get_logits(ids: list[int]) -> list[float]:
-    calls.append(ids)
-    logits = [0.0] * 10
-    logits[3] = 5.0
-    return logits
+    def get_logits(ids: list[int]) -> list[float]:
+        calls.append(list(ids))
+        logits = [0.0] * 10
+        logits[3] = 5.0
+        return logits
 
-result = choose_sequence(["fn_a", "fn_b"], [9], get_logits, encode, 0)
-assert result == "fn_b"
-assert calls == [[9, 1]]
+    result = choose_sequence(
+        ["fn_a", "fn_b"], [9], get_logits, sequence_encode, 0
+    )
+    assert result == "fn_b"
+    assert calls == [[9, 1]]
+
 
 def test_choose_sequence_can_stop_on_prefix_name() -> None:
-sequences = {"a": [1], "ab": [1, 2]}
+    """A name that is the start of another name can still be chosen."""
+    sequences = {"a": [1], "ab": [1, 2]}
 
-def encode(text: str) -> list[int]:
-    return sequences[text]
+    def sequence_encode(text: str) -> list[int]:
+        return sequences[text]
 
-def get_logits(ids: list[int]) -> list[float]:
-    logits = [0.0] * 10
-    logits[0] = 5.0
-    return logits
+    def get_logits(ids: list[int]) -> list[float]:
+        logits = [0.0] * 10
+        logits[0] = 5.0
+        return logits
 
-assert choose_sequence(["a", "ab"], [9], get_logits, encode, 0) == "a"
+    result = choose_sequence(
+        ["a", "ab"], [9], get_logits, sequence_encode, 0
+    )
+    assert result == "a"
+
+
+def test_choose_sequence_single_candidate_needs_no_model() -> None:
+    """With one candidate the model is never called."""
+    def never_called(ids: list[int]) -> list[float]:
+        raise AssertionError("the model must not be called")
+
+    result = choose_sequence(
+        ["x"], [9], never_called, lambda text: [4, 5], 0
+    )
+    assert result == "x"

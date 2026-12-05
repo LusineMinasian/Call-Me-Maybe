@@ -20,4 +20,4 @@ dev = [
 llm-sdk = { path = "llm_sdk" }
 
 [tool.mypy]
-exclude = ['^llm_sdk/', '^\.venv/']
+exclude = ['^llm_sdk/', '^.venv/', '^tmp/']

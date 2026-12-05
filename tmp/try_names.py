@@ -1,7 +1,6 @@
 import time
-
 from llm_sdk import Small_LLM_Model
-from src.decoding import choose_text, find_token_id, tokens_inside, choose_sequence
+from src.decoding import find_token_id, tokens_inside, choose_sequence
 from src.loading import load_functions, load_prompts
 from src.vocabulary import load_vocabulary
 

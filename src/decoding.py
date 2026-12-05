@@ -1,8 +1,6 @@
 import os
 from collections.abc import Callable
-
 import numpy as np
-
 from .vocabulary import Vocabulary
 
 
@@ -33,13 +31,14 @@ def find_token_id(vocabulary: Vocabulary, text: str) -> int | None:
             return token_id
     return None
 
+
 def choose_sequence(
     candidates: list[str],
     context: list[int],
     get_logits: Callable[[list[int]], list[float]],
     encode: Callable[[str], list[int]],
     end_id: int,
-    ) -> str:
+) -> str:
     if not candidates:
         raise ValueError("no candidates to choose from")
     sequences = {name: encode(name) for name in candidates}
@@ -65,10 +64,11 @@ def choose_sequence(
             return finished[0]
         alive = [
             n for n in alive
-            if len(sequences[n]) > position and sequences[n][position] == chosen
+            if sequences[n][position:position + 1] == [chosen]
         ]
         ids.append(chosen)
         position += 1
+
 
 def choose_text(
     candidates: list[str],
