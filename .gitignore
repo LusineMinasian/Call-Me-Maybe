@@ -6,4 +6,5 @@ __pycache__/
 *.egg-info/
 data/output/
 output/
-.envtmp/
+.env
+tmp/
