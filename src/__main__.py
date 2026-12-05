@@ -2,6 +2,7 @@ import argparse
 import sys
 from typing import Sequence
 from .loading import load_functions, load_prompts
+from .pipeline import run
 
 DEFAULT_FUNCTIONS = "data/input/functions_definition.json"
 DEFAULT_INPUT = "data/input/function_calling_tests.json"
@@ -36,10 +37,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         functions = load_functions(args.functions_definition)
         prompts = load_prompts(args.input)
+        count = run(functions, prompts, args.output)
     except ValueError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
-    print(f"Loaded {len(functions)} functions and {len(prompts)} prompts.")
+    except Exception as error:
+        print(f"Error: unexpected failure: {error}", file=sys.stderr)
+        return 1
+    print(f"Wrote {count} of {len(prompts)} calls to {args.output}.")
     return 0
 
 

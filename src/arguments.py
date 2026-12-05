@@ -21,6 +21,27 @@ INTEGER_PREFIX = re.compile(r"-?\d*")
 NUMBER_DONE = re.compile(r"-?\d+(\.\d+)?")
 INTEGER_DONE = re.compile(r"-?\d+")
 
+HEADER = "Extract the arguments for the function call from the request.\n\n"
+REGEX_EXAMPLES = (
+    "Function: fn_remove_pattern\n"
+    "Description: Delete everything matching a regex pattern from a text.\n"
+    "Parameters:\n"
+    "- text (string)\n"
+    "- pattern (string)\n"
+    "Request: Remove all digits from 'a1b22c'\n"
+    "Arguments as JSON:\n"
+    '{"text": "a1b22c", "pattern": "\\\\d+"}\n\n'
+    "Function: fn_replace_pattern\n"
+    "Description: Replace everything matching a regex pattern in a text.\n"
+    "Parameters:\n"
+    "- text (string)\n"
+    "- pattern (string)\n"
+    "- with (string)\n"
+    "Request: Replace all spaces in 'a b c' with dashes\n"
+    "Arguments as JSON:\n"
+    '{"text": "a b c", "pattern": "\\\\s", "with": "-"}\n\n'
+)
+
 
 class TokenTables(BaseModel):
     pieces: dict[int, str]
@@ -44,7 +65,6 @@ def build_tables(vocabulary: Vocabulary) -> TokenTables:
 
 def build_arguments_prompt(function: FunctionDefinition, request: str) -> str:
     lines = [
-        "Extract the arguments for the function call from the request.",
         f"Function: {function.name}",
         f"Description: {function.description}",
         "Parameters:",
@@ -53,7 +73,18 @@ def build_arguments_prompt(function: FunctionDefinition, request: str) -> str:
         lines.append(f"- {name} ({parameter.type})")
     lines.append(f"Request: {request}")
     lines.append("Arguments as JSON:")
-    return "\n".join(lines) + "\n"
+    examples = ""
+    if "regex" in function.description.lower():
+        examples = REGEX_EXAMPLES
+    return HEADER + examples + "\n".join(lines) + "\n"
+
+
+def decode_json_text(raw: str) -> str:
+    try:
+        decoded = json.loads(f'"{raw}"')
+    except ValueError:
+        return raw
+    return decoded if isinstance(decoded, str) else raw
 
 
 def generate_number(
@@ -136,8 +167,8 @@ def generate_arguments(
             )
             prefix += " true" if value else " false"
         else:
-            text = generate_string(encode(prefix + ' "'), get_logits, tables)
-            value = text
-            prefix += " " + json.dumps(text, ensure_ascii=False)
+            raw = generate_string(encode(prefix + ' "'), get_logits, tables)
+            value = decode_json_text(raw)
+            prefix += f' "{raw}"'
         result[name] = value
     return result
