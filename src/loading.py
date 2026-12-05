@@ -1,12 +1,27 @@
+"""Reading and validating the JSON input files."""
+
 import json
 from typing import Any, TypeVar
+
 from pydantic import BaseModel, ValidationError
+
 from .models import FunctionDefinition, PromptItem
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
 def read_json(path: str) -> Any:
+    """Read a JSON file.
+
+    Args:
+        path: Path of the file.
+
+    Returns:
+        The decoded JSON value.
+
+    Raises:
+        ValueError: If the file cannot be read or is not valid JSON.
+    """
     try:
         with open(path, encoding="utf-8-sig") as file:
             return json.load(file)
@@ -22,6 +37,7 @@ def read_json(path: str) -> Any:
 
 
 def _describe(error: ValidationError) -> str:
+    """Turn a pydantic error into one short readable line."""
     problems = []
     for problem in error.errors():
         where = ".".join(str(part) for part in problem["loc"])
@@ -30,6 +46,19 @@ def _describe(error: ValidationError) -> str:
 
 
 def _parse_items(data: Any, model: type[ModelT], path: str) -> list[ModelT]:
+    """Validate every element of a JSON array with a pydantic model.
+
+    Args:
+        data: The decoded JSON value, expected to be a list.
+        model: The pydantic model of one element.
+        path: Path of the file, used in error messages.
+
+    Returns:
+        The validated elements.
+
+    Raises:
+        ValueError: If the value is not a list or an element is invalid.
+    """
     if not isinstance(data, list):
         raise ValueError(f"{path}: the top level must be a JSON array")
     items: list[ModelT] = []
@@ -44,6 +73,17 @@ def _parse_items(data: Any, model: type[ModelT], path: str) -> list[ModelT]:
 
 
 def load_functions(path: str) -> list[FunctionDefinition]:
+    """Load the function definitions.
+
+    Args:
+        path: Path of the functions definition file.
+
+    Returns:
+        The functions, with unique names.
+
+    Raises:
+        ValueError: If the file is invalid, empty or has duplicate names.
+    """
     functions = _parse_items(read_json(path), FunctionDefinition, path)
     if not functions:
         raise ValueError(f"{path}: no function is defined")
@@ -57,4 +97,15 @@ def load_functions(path: str) -> list[FunctionDefinition]:
 
 
 def load_prompts(path: str) -> list[PromptItem]:
+    """Load the prompts to process.
+
+    Args:
+        path: Path of the prompts file.
+
+    Returns:
+        The prompts; the list may be empty.
+
+    Raises:
+        ValueError: If the file is invalid.
+    """
     return _parse_items(read_json(path), PromptItem, path)

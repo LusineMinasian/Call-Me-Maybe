@@ -53,6 +53,7 @@ def make_model(
 ) -> Callable[[list[int]], list[float]]:
     """Build a fake model that prefers the given tokens, in this order."""
     def get_logits(ids: list[int]) -> list[float]:
+        """Record the call and return the scripted preferences."""
         calls.append(len(ids))
         logits = [0.0] * SIZE
         for rank, text in enumerate(preferred):
@@ -145,9 +146,11 @@ def test_choose_sequence_follows_model_at_branch() -> None:
     calls: list[list[int]] = []
 
     def sequence_encode(text: str) -> list[int]:
+        """Return the prepared token ids of a candidate."""
         return sequences[text]
 
     def get_logits(ids: list[int]) -> list[float]:
+        """Record the context and prefer token 3."""
         calls.append(list(ids))
         logits = [0.0] * 10
         logits[3] = 5.0
@@ -165,9 +168,11 @@ def test_choose_sequence_can_stop_on_prefix_name() -> None:
     sequences = {"a": [1], "ab": [1, 2]}
 
     def sequence_encode(text: str) -> list[int]:
+        """Return the prepared token ids of a candidate."""
         return sequences[text]
 
     def get_logits(ids: list[int]) -> list[float]:
+        """Prefer the end token."""
         logits = [0.0] * 10
         logits[0] = 5.0
         return logits
@@ -181,6 +186,7 @@ def test_choose_sequence_can_stop_on_prefix_name() -> None:
 def test_choose_sequence_single_candidate_needs_no_model() -> None:
     """With one candidate the model is never called."""
     def never_called(ids: list[int]) -> list[float]:
+        """Fail the test if the model is asked."""
         raise AssertionError("the model must not be called")
 
     result = choose_sequence(

@@ -1,7 +1,10 @@
+"""Pipeline that turns prompts into function calls and writes them."""
+
 import importlib
 import json
 import os
 import sys
+
 from src.arguments import build_tables, generate_arguments
 from src.decoding import choose_sequence, find_token_id
 from src.models import FunctionCall, FunctionDefinition, PromptItem
@@ -11,6 +14,7 @@ from src.vocabulary import load_vocabulary
 def build_selection_prompt(
     functions: list[FunctionDefinition], request: str
 ) -> str:
+    """Build the prompt that asks the model to name a function."""
     listing = "\n".join(f"- {f.name}: {f.description}" for f in functions)
     return (
         "Choose the function that answers the request.\n"
@@ -22,6 +26,11 @@ def build_selection_prompt(
 
 
 def write_output(calls: list[FunctionCall], path: str) -> None:
+    """Write the calls as a JSON list, creating the folder if needed.
+
+    Raises:
+        ValueError: If the file cannot be written.
+    """
     try:
         folder = os.path.dirname(path)
         if folder:
@@ -43,6 +52,17 @@ def run(
     prompts: list[PromptItem],
     output_path: str,
 ) -> int:
+    """Process every prompt and write the result file.
+
+    A prompt that fails is reported on stderr and skipped, so one bad
+    prompt never stops the others.
+
+    Returns:
+        The number of calls written.
+
+    Raises:
+        ValueError: If the model cannot be loaded or the file not written.
+    """
     try:
         sdk = importlib.import_module("llm_sdk")
         model = sdk.Small_LLM_Model()
@@ -56,9 +76,11 @@ def run(
     tables = build_tables(vocabulary)
 
     def get_logits(ids: list[int]) -> list[float]:
+        """Return the next-token scores of the model."""
         return list(model.get_logits_from_input_ids(ids))
 
     def encode(text: str) -> list[int]:
+        """Return the token ids of a text as plain integers."""
         return [int(token) for token in model.encode(text)[0].tolist()]
 
     names = [function.name for function in functions]

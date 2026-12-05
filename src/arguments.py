@@ -1,7 +1,11 @@
+"""Generation of argument values with constrained decoding."""
+
 import json
 import re
 from typing import Any, Callable
+
 from pydantic import BaseModel
+
 from src.decoding import choose_sequence, pick_allowed
 from src.models import FunctionDefinition
 from src.vocabulary import Vocabulary
@@ -40,6 +44,8 @@ REGEX_EXAMPLES = (
 
 
 class TokenTables(BaseModel):
+    """Token sets prepared once and reused for every value."""
+
     pieces: dict[int, str]
     string_ids: list[int]
     number_ids: list[int]
@@ -47,6 +53,7 @@ class TokenTables(BaseModel):
 
 
 def build_tables(vocabulary: Vocabulary) -> TokenTables:
+    """Sort the vocabulary into the token sets used for values."""
     pieces: dict[int, str] = {}
     for token_id, text in enumerate(vocabulary.texts):
         if text:
@@ -60,6 +67,7 @@ def build_tables(vocabulary: Vocabulary) -> TokenTables:
 
 
 def build_arguments_prompt(function: FunctionDefinition, request: str) -> str:
+    """Build a short prompt about the chosen function only."""
     lines = [
         f"Function: {function.name}",
         f"Description: {function.description}",
@@ -76,6 +84,7 @@ def build_arguments_prompt(function: FunctionDefinition, request: str) -> str:
 
 
 def decode_json_text(raw: str) -> str:
+    """Read generated text as the inside of a JSON string if possible."""
     try:
         decoded = json.loads(f'"{raw}"')
     except ValueError:
@@ -84,6 +93,7 @@ def decode_json_text(raw: str) -> str:
 
 
 def tidy_text(value: str, request: str) -> str:
+    """Trim spaces the model added, unless the request has the exact text."""
     stripped = value.strip()
     if not stripped or value in request:
         return value
@@ -96,6 +106,7 @@ def generate_number(
     tables: TokenTables,
     integer: bool,
 ) -> str:
+    """Generate the text of a number, token by token, under a grammar."""
     prefix_ok = INTEGER_PREFIX if integer else NUMBER_PREFIX
     done_ok = INTEGER_DONE if integer else NUMBER_DONE
     ids = list(ids)
@@ -120,6 +131,7 @@ def generate_string(
     get_logits: GetLogits,
     tables: TokenTables,
 ) -> str:
+    """Generate the text of a string until the model closes the quote."""
     ids = list(ids)
     text = ""
     for _ in range(MAX_STRING_TOKENS):
@@ -138,6 +150,7 @@ def generate_boolean(
     encode: Encode,
     end_id: int,
 ) -> bool:
+    """Let the model choose between true and false."""
     choice = choose_sequence(
         [" true", " false"], ids, get_logits, encode, end_id
     )
@@ -152,6 +165,7 @@ def generate_arguments(
     tables: TokenTables,
     end_id: int,
 ) -> dict[str, Any]:
+    """Generate all argument values for the chosen function."""
     prefix = build_arguments_prompt(function, request) + "{"
     result: dict[str, Any] = {}
     for index, (name, parameter) in enumerate(function.parameters.items()):
