@@ -18,11 +18,13 @@ from src.vocabulary import Vocabulary
 
 TEXTS: list[str | None] = [
     chr(code) if code >= 32 else None for code in range(128)
-] + ['",']
+] + ['",', " -", '\\"']
 VOCAB = Vocabulary(texts=TEXTS)
 TABLES = build_tables(VOCAB)
 SIZE = len(TEXTS)
-QUOTE_COMMA = SIZE - 1
+QUOTE_COMMA = TEXTS.index('",')
+SPACE_MINUS = TEXTS.index(" -")
+ESCAPED_QUOTE = TEXTS.index('\\"')
 
 
 def ids_of(text: str) -> list[int]:
@@ -100,6 +102,18 @@ def test_integer_never_gets_a_dot() -> None:
     assert text.lstrip("-").isdigit()
 
 
+def test_number_may_start_with_a_space_token() -> None:
+    """The natural token after a colon is a space; it is not part of it."""
+    model = scripted([ord(" "), ord("4"), ord("2"), ord(",")])
+    assert generate_number([1], model, TABLES, integer=False) == "42"
+
+
+def test_negative_number_with_a_space_and_minus_token() -> None:
+    """A token made of a space and a minus sign starts a negative number."""
+    model = scripted([SPACE_MINUS, ord("3"), ord(",")])
+    assert generate_number([1], model, TABLES, integer=False) == "-3"
+
+
 def test_unfinished_number_falls_back_to_zero() -> None:
     """A number that never gets a digit becomes 0, not a crash."""
     model = scripted([ord("-")])
@@ -123,6 +137,35 @@ def test_string_ends_at_a_token_that_starts_with_a_quote() -> None:
     """A merged closing token such as quote and comma also closes it."""
     model = scripted([ord("h"), ord("i"), QUOTE_COMMA])
     assert generate_string([1], model, TABLES) == "hi"
+
+
+def test_empty_string_is_possible() -> None:
+    """The model may close the quote at once."""
+    model = scripted([ord('"')])
+    assert generate_string([1], model, TABLES) == ""
+
+
+def test_escaped_quote_does_not_close_the_string() -> None:
+    """A quote after a backslash belongs to the text."""
+    script = [ord("a"), ESCAPED_QUOTE, ord("b"), ord('"')]
+    text = generate_string([1], scripted(script), TABLES)
+    assert text == 'a\\"b'
+    assert decode_json_text(text) == 'a"b'
+
+
+def test_backslash_and_quote_as_separate_tokens() -> None:
+    """The backslash may come in a token of its own."""
+    script = [ord("\\"), ord('"'), ord("x"), ord('"')]
+    text = generate_string([1], scripted(script), TABLES)
+    assert text == '\\"x'
+
+
+def test_even_backslashes_before_a_quote_close_the_string() -> None:
+    """Two backslashes are one escaped backslash, so the quote closes."""
+    script = [ord("\\"), ord("\\"), ord('"')]
+    text = generate_string([1], scripted(script), TABLES)
+    assert text == "\\\\"
+    assert decode_json_text(text) == "\\"
 
 
 def test_string_length_is_limited() -> None:
@@ -155,6 +198,37 @@ def test_prompt_mentions_function_and_request() -> None:
     assert "Function: fn_test" in prompt
     assert "- n (number)" in prompt
     assert prompt.endswith("Request: do it\nArguments as JSON:\n")
+
+
+def make_simple(kind: str, description: str) -> FunctionDefinition:
+    """Describe a function with one parameter of the given type."""
+    return FunctionDefinition(
+        name="fn_one",
+        description=description,
+        parameters={"p": ParameterType(type=kind)},
+        returns=ParameterType(type="string"),
+    )
+
+
+def test_string_functions_get_copy_examples() -> None:
+    """Functions with string parameters get the examples with strings."""
+    prompt = build_arguments_prompt(make_simple("string", "Do it."), "x")
+    assert "fn_upper" in prompt
+    assert "fn_remove_pattern" not in prompt
+
+
+def test_regex_functions_get_pattern_examples() -> None:
+    """A function that mentions a regex gets the pattern examples."""
+    function = make_simple("string", "Replace text with a regex.")
+    prompt = build_arguments_prompt(function, "x")
+    assert "fn_remove_pattern" in prompt
+
+
+def test_number_functions_get_no_examples() -> None:
+    """The shortest prompt is used when no string is involved."""
+    prompt = build_arguments_prompt(make_simple("number", "Do it."), "x")
+    assert "fn_upper" not in prompt
+    assert "fn_remove_pattern" not in prompt
 
 
 def test_all_parameter_kinds_get_the_right_python_type() -> None:

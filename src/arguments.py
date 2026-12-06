@@ -15,13 +15,36 @@ Encode = Callable[[str], list[int]]
 
 MAX_NUMBER_TOKENS = 20
 MAX_STRING_TOKENS = 60
-NUMBER_CHARS = set("0123456789.-")
-NUMBER_PREFIX = re.compile(r"-?\d*(\.\d*)?")
-INTEGER_PREFIX = re.compile(r"-?\d*")
-NUMBER_DONE = re.compile(r"-?\d+(\.\d+)?")
-INTEGER_DONE = re.compile(r"-?\d+")
+NUMBER_CHARS = set(" 0123456789.-")
+NUMBER_PREFIX = re.compile(r" ?-?\d*(\.\d*)?")
+INTEGER_PREFIX = re.compile(r" ?-?\d*")
+NUMBER_DONE = re.compile(r" ?-?\d+(\.\d+)?")
+INTEGER_DONE = re.compile(r" ?-?\d+")
 
 HEADER = "Extract the arguments for the function call from the request.\n\n"
+STRING_EXAMPLES = (
+    "Function: fn_upper\n"
+    "Description: Convert a text to upper case.\n"
+    "Parameters:\n"
+    "- text (string)\n"
+    "Request: Convert 'abc' to upper case\n"
+    "Arguments as JSON:\n"
+    '{"text": "abc"}\n\n'
+    "Function: fn_upper\n"
+    "Description: Convert a text to upper case.\n"
+    "Parameters:\n"
+    "- text (string)\n"
+    "Request: Convert '' to upper case\n"
+    "Arguments as JSON:\n"
+    '{"text": ""}\n\n'
+    "Function: fn_upper\n"
+    "Description: Convert a text to upper case.\n"
+    "Parameters:\n"
+    "- text (string)\n"
+    "Request: Convert 'say \"hi\"' to upper case\n"
+    "Arguments as JSON:\n"
+    '{"text": "say \\"hi\\""}\n\n'
+)
 REGEX_EXAMPLES = (
     "Function: fn_remove_pattern\n"
     "Description: Delete everything matching a regex pattern from a text.\n"
@@ -67,7 +90,19 @@ def build_tables(vocabulary: Vocabulary) -> TokenTables:
 
 
 def build_arguments_prompt(function: FunctionDefinition, request: str) -> str:
-    """Build a short prompt about the chosen function only."""
+    """Build a short prompt about the chosen function only.
+
+    Functions that mention a regex get examples about patterns, other
+    functions with string parameters get examples about copying text
+    (including an empty string and a quote), and the rest get none.
+
+    Args:
+        function: The chosen function.
+        request: The natural-language request.
+
+    Returns:
+        The prompt, ending where the JSON answer starts.
+    """
     lines = [
         f"Function: {function.name}",
         f"Description: {function.description}",
@@ -80,6 +115,8 @@ def build_arguments_prompt(function: FunctionDefinition, request: str) -> str:
     examples = ""
     if "regex" in function.description.lower():
         examples = REGEX_EXAMPLES
+    elif any(p.type == "string" for p in function.parameters.values()):
+        examples = STRING_EXAMPLES
     return HEADER + examples + "\n".join(lines) + "\n"
 
 
@@ -106,7 +143,20 @@ def generate_number(
     tables: TokenTables,
     integer: bool,
 ) -> str:
-    """Generate the text of a number, token by token, under a grammar."""
+    """Generate the text of a number, token by token, under a grammar.
+
+    The number may start with one space, because the natural tokens of
+    a number after a colon are a space token or a space-and-minus token.
+
+    Args:
+        ids: Token ids of the text written so far.
+        get_logits: Returns the next-token scores for a list of ids.
+        tables: The token sets.
+        integer: True if only a whole number is allowed.
+
+    Returns:
+        The number as text without spaces; "0" if it never became valid.
+    """
     prefix_ok = INTEGER_PREFIX if integer else NUMBER_PREFIX
     done_ok = INTEGER_DONE if integer else NUMBER_DONE
     ids = list(ids)
@@ -123,7 +173,12 @@ def generate_number(
             break
         text += tables.pieces[chosen]
         ids.append(chosen)
-    return text if done_ok.fullmatch(text) else "0"
+    return text.strip() if done_ok.fullmatch(text) else "0"
+
+
+def _ends_escaped(text: str) -> bool:
+    """Tell whether the next character would be escaped by a backslash."""
+    return (len(text) - len(text.rstrip("\\"))) % 2 == 1
 
 
 def generate_string(
@@ -131,15 +186,27 @@ def generate_string(
     get_logits: GetLogits,
     tables: TokenTables,
 ) -> str:
-    """Generate the text of a string until the model closes the quote."""
+    """Generate the text of a string until the model closes the quote.
+
+    A quote closes the string unless a backslash escapes it. The text is
+    returned as written by the model, still in JSON escaping.
+
+    Args:
+        ids: Token ids of the text written so far.
+        get_logits: Returns the next-token scores for a list of ids.
+        tables: The token sets.
+
+    Returns:
+        The text between the quotes.
+    """
     ids = list(ids)
     text = ""
     for _ in range(MAX_STRING_TOKENS):
         chosen = pick_allowed(get_logits(ids), tables.string_ids)
-        piece = tables.pieces[chosen]
-        if '"' in piece:
-            return text + piece.split('"', 1)[0]
-        text += piece
+        for char in tables.pieces[chosen]:
+            if char == '"' and not _ends_escaped(text):
+                return text
+            text += char
         ids.append(chosen)
     return text
 
@@ -174,7 +241,7 @@ def generate_arguments(
         value: Any
         if kind in ("number", "integer"):
             text = generate_number(
-                encode(prefix + " "), get_logits, tables, kind == "integer"
+                encode(prefix), get_logits, tables, kind == "integer"
             )
             value = int(text) if kind == "integer" else float(text)
             prefix += " " + text
